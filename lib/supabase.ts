@@ -213,6 +213,41 @@ export type SavingsGoalRow = {
   updated_at: string
 }
 
+// Ver supabase-migrations/fitness.sql y lib/fitness.ts (MVP Fitness
+// privado, gate por email en la UI + RLS por usuario).
+export type FitnessPresetRow = {
+  id: string
+  user_id: string
+  name: string
+  kcal: number
+  protein: number
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export type FitnessDayRow = {
+  user_id: string
+  date: string
+  weight_kg: number | null
+  steps: number | null
+  sport: string | null
+  burned_kcal: number | null
+  note: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type FitnessEntryRow = {
+  id: string
+  user_id: string
+  date: string
+  name: string
+  kcal: number
+  protein: number
+  created_at: string
+}
+
 // Un check-in por periodo (semana o mes, según savings_goals.frequency).
 export type SavingsCheckinRow = {
   id: string

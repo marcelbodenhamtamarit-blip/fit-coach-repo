@@ -62,6 +62,7 @@ export const TRANSLATIONS = {
   "nav.investments": { es: "Inversiones", en: "Investments" },
   "nav.settings": { es: "Ajustes", en: "Settings" },
   "nav.savings": { es: "Ahorro", en: "Savings" },
+  "nav.fitness": { es: "Fitness", en: "Fitness" },
   "app.tagline": { es: "Tu economía, a tu manera", en: "Your finances, your way" },
   "dashboard.greeting.morning": { es: "Buenos días", en: "Good morning" },
   "dashboard.greeting.afternoon": { es: "Buenas tardes", en: "Good afternoon" },

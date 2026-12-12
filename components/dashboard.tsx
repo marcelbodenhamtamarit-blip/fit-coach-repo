@@ -16,6 +16,8 @@ import { EconomySection } from "@/components/sections/economy-section"
 import { SettingsSection } from "@/components/sections/settings-section"
 import { InvestmentsSection } from "@/components/sections/investments-section"
 import { PartnerSavingsSection } from "@/components/sections/partner-savings-section"
+import { FitnessSection } from "@/components/sections/fitness-section"
+import { isFitnessUser } from "@/lib/fitness"
 import { useAuth } from "@/lib/use-auth"
 import { LoginScreen } from "@/components/login-screen"
 import { RecurringReviewDialog } from "@/components/recurring-review-dialog"
@@ -51,7 +53,7 @@ export function Dashboard() {
     // "turnos" y "winterarc" ya no existen (quitados 1 Oct 2026 y 7 Nov
     // 2026): si alguna era la última pestaña abierta, se vuelve a Resumen en
     // vez de mostrar una pantalla vacía.
-    if (stored && ["overview", "economy", "investments", "settings"].includes(stored)) setActive(stored)
+    if (stored && ["overview", "economy", "investments", "fitness", "settings"].includes(stored)) setActive(stored)
   }, [])
   useEffect(() => {
     localStorage.setItem("marcel-fit-coach:active-tab", active)
@@ -63,6 +65,9 @@ export function Dashboard() {
   // para la cuenta de lib/redesign-beta.ts mientras se prueba — el resto de
   // usuarios ve exactamente el dock y las pantallas de siempre, sin cambios.
   const isRedesign = isRedesignBetaUser(user?.email)
+  // MVP Fitness privado: solo la cuenta de lib/fitness.ts ve la pestaña;
+  // el resto sigue con Resumen/Economía/Inversiones exactamente igual.
+  const isFitness = isFitnessUser(user?.email)
   const [timmyOpen, setTimmyOpen] = useState(false)
   const monthBreakdown = useMemo(
     () => breakdownForMonth(data.transactions ?? [], todayISO().slice(0, 7)),
@@ -121,12 +126,14 @@ export function Dashboard() {
     { id: "overview", label: t("nav.overview"), icon: Activity },
     { id: "economy", label: t("nav.economy"), icon: Wallet },
     { id: "investments", label: t("nav.investments"), icon: LineChart },
+    ...(isFitness ? [{ id: "fitness", label: t("nav.fitness"), icon: Dumbbell }] : []),
   ]
 
   const TAB_TITLES: Record<string, string> = {
     overview: t("nav.overview"),
     economy: t("nav.economy"),
     investments: t("nav.investments"),
+    fitness: t("nav.fitness"),
     settings: t("nav.settings"),
   }
 
@@ -279,6 +286,10 @@ export function Dashboard() {
               )}
               {active === "economy" && <EconomySection autoOpenSignal={addSignal} redesign={isRedesign} />}
               {active === "investments" && <InvestmentsSection />}
+              {active === "fitness" && isFitness && user && <FitnessSection userId={user.id} />}
+              {active === "fitness" && !isFitness && (
+                <OverviewSection onNavigate={setActive} onAddExpense={goAddTransaction} redesign={isRedesign} />
+              )}
               {active === "settings" && <SettingsSection />}
             </div>
           )}
