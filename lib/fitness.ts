@@ -32,7 +32,7 @@ export function isFitnessUser(email: string | null | undefined): boolean {
 
 // Objetivos iniciales (media 2.650 kcal/día, proteína 155 g). El objetivo
 // del día se ajusta por tipo de entreno; si hay kcal quemadas registradas
-// (manual o Intervals.icu/Garmin vía Intervals), se suma solo una parte
+// (manual o sincronizadas desde Strava), se suma solo una parte
 // para no borrar el déficit.
 export const FITNESS_GOALS = {
   protein: 155,

@@ -9,7 +9,7 @@
 // no existen (migración sin aplicar) degrada a localStorage y lo avisa,
 // para poder probar la UI antes de tocar Supabase.
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Activity, Flame, Footprints, Pencil, Plus, Scale, Trash2 } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -79,6 +79,17 @@ export function FitnessSection({ userId }: { userId: string }) {
   const [localMode, setLocalMode] = useState(false)
   const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+
+  // Conexión Strava (camino principal de actividades; Intervals queda
+  // como botón opcional). Los tokens viven solo en servidor.
+  const [strava, setStrava] = useState<{
+    configured: boolean
+    connected: boolean
+    lastSyncAt: string | null
+    error?: string | null
+  } | null>(null)
+  const [stravaBusy, setStravaBusy] = useState(false)
+  const stravaAutoSynced = useRef(false)
 
   // Formulario de comida manual / edición de preset
   const [foodName, setFoodName] = useState("")
@@ -291,6 +302,100 @@ export function FitnessSection({ userId }: { userId: string }) {
     setFoodProtein("")
   }
 
+  async function stravaFetch(path: string, method: "GET" | "POST") {
+    const { data: sessionData } = await supabase.auth.getSession()
+    const token = sessionData.session?.access_token
+    if (!token) throw new Error("Sesión no válida.")
+    const res = await fetch(path, {
+      method,
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(json.error || "Error con Strava.")
+    return json
+  }
+
+  const refreshStravaStatus = useCallback(async () => {
+    try {
+      const json = await stravaFetch("/api/fitness/strava/status", "GET")
+      setStrava({
+        configured: !!json.configured,
+        connected: !!json.connected,
+        lastSyncAt: json.lastSyncAt ?? null,
+        error: json.error ?? null,
+      })
+      return json as { configured: boolean; connected: boolean; lastSyncAt: string | null }
+    } catch {
+      setStrava(null)
+      return null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const syncStrava = useCallback(
+    async (silent = false) => {
+      setStravaBusy(true)
+      try {
+        const json = await stravaFetch("/api/fitness/strava/sync", "POST")
+        const syncedDay = (json.days ?? []).find((d: { date: string }) => d.date === date)
+        if (syncedDay) {
+          setSport(syncedDay.sport ?? "")
+          setBurned(syncedDay.burnedKcal != null ? String(syncedDay.burnedKcal) : "")
+        }
+        await load()
+        await refreshStravaStatus()
+        if (!silent) {
+          setNotice(
+            json.daysUpdated > 0
+              ? `Strava sincronizado: ${json.activities} actividades, ${json.daysUpdated} día(s) actualizados.`
+              : "Strava sincronizado: sin actividades nuevas en los últimos 14 días.",
+          )
+        }
+      } catch (err) {
+        if (!silent) setNotice(err instanceof Error ? err.message : "Error sincronizando con Strava.")
+      } finally {
+        setStravaBusy(false)
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [load, refreshStravaStatus],
+  )
+
+  async function connectStrava() {
+    setStravaBusy(true)
+    try {
+      const json = await stravaFetch("/api/fitness/strava/connect", "POST")
+      if (json.url) window.location.href = json.url
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Error conectando con Strava.")
+      setStravaBusy(false)
+    }
+  }
+
+  // Al abrir la pestaña: estado de Strava, aviso si volvemos del OAuth
+  // (?strava=connected|error) y auto-sync una vez si ya está conectado,
+  // para que el entreno subido a Strava aparezca sin tocar nada.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const stravaParam = params.get("strava")
+    if (stravaParam === "connected") {
+      setNotice("Strava conectado. Sincronizando tus actividades...")
+      params.delete("strava")
+      window.history.replaceState(null, "", `${window.location.pathname}${params.toString() ? `?${params}` : ""}`)
+    } else if (stravaParam === "error") {
+      setNotice("No se pudo conectar con Strava. Inténtalo otra vez desde el botón Conectar Strava.")
+      params.delete("strava")
+      window.history.replaceState(null, "", `${window.location.pathname}${params.toString() ? `?${params}` : ""}`)
+    }
+    refreshStravaStatus().then((status) => {
+      if (status?.connected && !stravaAutoSynced.current) {
+        stravaAutoSynced.current = true
+        syncStrava(stravaParam !== "connected")
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   async function importIntervals() {
     try {
       const res = await fetch("/api/intervals")
@@ -493,12 +598,32 @@ export function FitnessSection({ userId }: { userId: string }) {
               <Input inputMode="numeric" placeholder="700" value={burned} onChange={(e) => setBurned(e.target.value)} />
             </label>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button onClick={saveDayFromForm}>Guardar día</Button>
-            <Button variant="outline" onClick={importIntervals}>
-              Traer de Intervals.icu / Garmin
+            {strava?.connected ? (
+              <Button variant="outline" onClick={() => syncStrava()} disabled={stravaBusy}>
+                {stravaBusy ? "Sincronizando..." : "Sincronizar Strava"}
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={connectStrava} disabled={stravaBusy}>
+                {stravaBusy ? "Conectando..." : "Conectar Strava"}
+              </Button>
+            )}
+            <Button variant="ghost" onClick={importIntervals}>
+              Intervals.icu (opcional)
             </Button>
           </div>
+          <p className="text-xs text-muted-foreground">
+            {strava == null
+              ? "Strava: comprobando conexión..."
+              : !strava.configured
+                ? "Strava aún no está configurado en el servidor (faltan STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET en Vercel)."
+                : strava.error
+                  ? strava.error
+                : strava.connected
+                  ? `Strava conectado${strava.lastSyncAt ? ` · última sincronización ${new Date(strava.lastSyncAt).toLocaleString("es-ES")}` : ""}. Al abrir esta pestaña se sincroniza solo; los pasos se siguen poniendo a mano.`
+                  : "Conecta Strava y tus actividades rellenarán deporte y kcal quemadas automáticamente."}
+          </p>
         </CardContent>
       </Card>
 
